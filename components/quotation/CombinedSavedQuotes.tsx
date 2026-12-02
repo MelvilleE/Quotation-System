@@ -89,7 +89,7 @@ export default function CombinedSavedQuotes() {
             <div key={quote.id} className="rounded-lg border p-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <Link
-                  href={`/unified/${quote.quoteType}`}
+                  href={{ pathname: `/unified/${quote.quoteType}`, query: { quote: quote.id } }}
                   className="min-w-0 flex-1 rounded-md transition-colors hover:bg-muted/50"
                 >
                   <div className="font-medium">{quote.title || `${quote.customerName} — Rev ${quote.revision}`}</div>
