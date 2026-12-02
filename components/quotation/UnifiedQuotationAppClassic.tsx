@@ -72,7 +72,7 @@ async function assetToDataUrl(path: string) {
   }
 }
 
-export default function UnifiedQuotationAppClassic({ type }: { type: QuoteType }) {
+export default function UnifiedQuotationAppClassic({ type, initialQuoteId }: { type: QuoteType; initialQuoteId?: string }) {
   const config = getQuoteTypeConfig(type);
   const [sections, setSections] = useState<Section[]>(defaultSections);
   const [products, setProducts] = useState<Product[]>(defaultProducts);
@@ -96,13 +96,23 @@ export default function UnifiedQuotationAppClassic({ type }: { type: QuoteType }
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
 
   useEffect(() => {
-    const storedSections = loadSections(type);
-    const storedProducts = loadProducts(type);
+    function refreshCatalogue() {
+      const storedSections = loadSections(type);
+      const storedProducts = loadProducts(type);
+      setSections(storedSections?.length ? storedSections : defaultSections);
+      setProducts(storedProducts?.length ? storedProducts : defaultProducts);
+      setCatalogueMigrated(Boolean(storedSections?.length || storedProducts?.length));
+    }
+    refreshCatalogue();
+    window.addEventListener("storage", refreshCatalogue);
+    window.addEventListener("pageshow", refreshCatalogue);
     const storedText = loadTextSettings(type);
-    if (storedSections?.length) setSections(storedSections);
-    if (storedProducts?.length) setProducts(storedProducts);
-    setCatalogueMigrated(Boolean(storedSections?.length || storedProducts?.length));
-    setQuotes(loadQuotes(type));
+    const savedQuotes = loadQuotes(type);
+    setQuotes(savedQuotes);
+    if (initialQuoteId) {
+      const selected = savedQuotes.find((quote) => quote.id === initialQuoteId);
+      if (selected) loadQuote(selected);
+    }
     setFolders(loadFolders());
     setLogos(loadLogos(type));
     setSignatureSettings(loadSignatureSettings() ?? defaultSignature);
@@ -112,7 +122,11 @@ export default function UnifiedQuotationAppClassic({ type }: { type: QuoteType }
       setTextMigrated(true);
     }
     setLoaded(true);
-  }, [type]);
+    return () => {
+      window.removeEventListener("storage", refreshCatalogue);
+      window.removeEventListener("pageshow", refreshCatalogue);
+    };
+  }, [type, initialQuoteId]);
 
   useEffect(() => {
     assetToDataUrl(companySettings.logoPath).then(setLogo);
@@ -170,7 +184,8 @@ export default function UnifiedQuotationAppClassic({ type }: { type: QuoteType }
     const now = new Date().toISOString();
     const startsNewFamily = !activeQuote || hasQuoteIdentityChanged(activeQuote, formData);
     const quoteGroupId = startsNewFamily ? `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` : activeQuote.quoteGroupId;
-    const revision = startsNewFamily ? 1 : getNextRevision(quotes, quoteGroupId);
+    const storedQuotes = loadQuotes(type);
+    const revision = startsNewFamily ? 1 : getNextRevision(storedQuotes, quoteGroupId);
     const revisionName = options.revisionName.trim();
     const saved: SavedQuote = {
       id: `quote-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -185,9 +200,17 @@ export default function UnifiedQuotationAppClassic({ type }: { type: QuoteType }
       updatedAt: now,
       formData: structuredClone({ ...formData, images: formData.images ?? [] }),
     };
-    const next = [...quotes, saved];
+    const next = [...storedQuotes, saved];
+    try {
+      saveQuotes(type, next);
+    } catch (error) {
+      const message = error instanceof DOMException && error.name === "QuotaExceededError"
+        ? "Browser storage is full. Your edits are still open. Try removing large images from this revision."
+        : "Your browser could not save this revision. Your edits are still open.";
+      alert(message);
+      return;
+    }
     setQuotes(next);
-    saveQuotes(type, next);
     setActiveQuote(saved);
     setSaveDialogOpen(false);
   }
